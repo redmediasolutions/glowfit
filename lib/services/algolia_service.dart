@@ -1,4 +1,6 @@
 import 'package:algoliasearch/algoliasearch.dart';
+import 'package:glowfit/services/gladskin_api.dart';
+import 'package:glowfit/services/remoteconfig.dart';
 
 class AlgoliaService {
 
@@ -24,6 +26,25 @@ class AlgoliaService {
 
   if (query.trim().isEmpty) {
     return [];
+  }
+
+  // Gladskin backend search (when the catalog is switched to Node);
+  // falls back to Algolia if the backend can't be reached.
+  if (RemoteConfigService.catalogFromNode) {
+    try {
+      final data = await GladskinApi.catalogGet('search', {
+        'q': query.trim(),
+        'limit': '20',
+      });
+      if (data is List) {
+        return data
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      }
+    } catch (e) {
+      GladskinApi.log('search → Algolia fallback ($e)');
+    }
   }
 
   try {
