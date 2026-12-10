@@ -6,6 +6,8 @@ import 'package:glowfit/models/product_detail.dart';
 import 'package:glowfit/models/product_model.dart';
 import 'package:glowfit/models/singleorder.dart';
 import 'package:glowfit/services/config.dart';
+import 'package:glowfit/services/gladskin_api.dart';
+import 'package:glowfit/services/remoteconfig.dart';
 import 'package:http/http.dart' as http;
 
 class APIService {
@@ -20,6 +22,41 @@ class APIService {
 
   static Map<String, String> getPublicHeaders() {
     return {'Content-Type': 'application/json'};
+  }
+
+  // =====================================================================
+  // CATALOG SOURCE
+  // Gladskin backend (Node) when Remote Config "catalog_source" = "node",
+  // otherwise WooCommerce. If the backend can't be reached, WooCommerce is
+  // used for that call so the app keeps working.
+  // Same endpoints + query parameters + JSON shape on both.
+  // =====================================================================
+  static Future<dynamic> _getJson(
+    String endpoint,
+    Map<String, String> queryParams,
+  ) async {
+    if (RemoteConfigService.catalogFromNode) {
+      try {
+        return await GladskinApi.catalogGet(endpoint, queryParams);
+      } on GladskinApiNotFound {
+        return null;
+      } catch (e) {
+        GladskinApi.log('$endpoint → WooCommerce fallback ($e)');
+      }
+    }
+
+    final queryString = Uri(queryParameters: queryParams).query;
+    final requestUrl =
+        "${Config.baseUrl}${Config.apiPath}$endpoint${queryString.isEmpty ? '' : '?$queryString'}";
+    final response = await client.get(
+      Uri.parse(requestUrl),
+      headers: getHeaders(),
+    );
+    if (response.statusCode == 200) {
+      return jsonDecode(response.body);
+    }
+    debugPrint('❌ [API] $endpoint failed: ${response.statusCode}');
+    return null;
   }
 //======================= FETCH PRODUCTS BY CATEGORY FUNCTION =======================
 static Future<List<Productsmodel>> fetchProductsByCategory({
@@ -37,18 +74,11 @@ static Future<List<Productsmodel>> fetchProductsByCategory({
   'order': 'asc',
 };
 
-  final queryString = Uri(queryParameters: queryParams).query;
-  final requestUrl =
-      "${Config.baseUrl}${Config.apiPath}${Config.productsURL}?$queryString";
-
   try {
-    final response = await client.get(
-      Uri.parse(requestUrl),
-      headers: getHeaders(),
-    );
+    final data = await _getJson(Config.productsURL, queryParams);
 
-    if (response.statusCode == 200) {
-      final List list = jsonDecode(response.body);
+    if (data is List) {
+      final List list = data;
 
 debugPrint("============== API ORDER ==============");
 
@@ -89,21 +119,13 @@ debugPrint("=======================================");
       'category': categoryId.toString(),
   };
 
-  final queryString = Uri(queryParameters: queryParams).query;
-
-  final requestUrl =
-      "${Config.baseUrl}${Config.apiPath}${Config.productsURL}?$queryString";
-
   try {
-    final response = await client.get(
-      Uri.parse(requestUrl),
-      headers: getHeaders(),
-    );
+    final data = await _getJson(Config.productsURL, queryParams);
 
-    if (response.statusCode == 200) {
-      final List list = jsonDecode(response.body);
+    if (data is List) {
+      final List list = data;
 
-      debugPrint('🛍️ [API] fetchProducts → URL: $requestUrl');
+      debugPrint('🛍️ [API] fetchProducts → ${Config.productsURL} $queryParams');
       debugPrint('🛍️ [API] Raw count from API: ${list.length}');
 
       final filtered = (categoryId == null || categoryId == 49)
@@ -138,9 +160,7 @@ debugPrint("=======================================");
 
       return products;
     } else {
-      debugPrint(
-        '❌ [API] fetchProducts failed: ${response.statusCode} → $requestUrl',
-      );
+      debugPrint('❌ [API] fetchProducts failed → $queryParams');
     }
   } catch (e) {
     debugPrint('🚨 [API] fetchProducts exception: $e');
@@ -160,27 +180,16 @@ static Future<ProductDetail?> fetchSingleProductDetail({
     'Either productId or slug must be provided.',
   );
 
-  String requestUrl;
-
-  if (productId != null) {
-    requestUrl =
-        "${Config.baseUrl}${Config.apiPath}${Config.productsURL}/$productId";
-  } else {
-    requestUrl =
-        "${Config.baseUrl}${Config.apiPath}${Config.productsURL}?slug=${Uri.encodeComponent(slug!)}";
-  }
-
   try {
-    final response = await client.get(
-      Uri.parse(requestUrl),
-      headers: getHeaders(),
-    );
+    final data = productId != null
+        ? await _getJson('${Config.productsURL}/$productId', const {})
+        : await _getJson(Config.productsURL, {'slug': slug!});
 
-    if (response.statusCode == 200) {
+    if (data != null) {
       if (productId != null) {
         // Fetch by ID returns a single object
         final Map<String, dynamic> json =
-            jsonDecode(response.body) as Map<String, dynamic>;
+            data as Map<String, dynamic>;
 
         debugPrint(
           const JsonEncoder.withIndent('  ').convert(json),
@@ -194,7 +203,7 @@ static Future<ProductDetail?> fetchSingleProductDetail({
       } else {
         // Fetch by slug returns an array
         final List<dynamic> list =
-            jsonDecode(response.body) as List<dynamic>;
+            data as List<dynamic>;
 
         if (list.isEmpty) {
           return null;
@@ -233,19 +242,11 @@ static Future<List<Productsmodel>> fetchProductsByIds(
     'per_page': productIds.length.toString(),
   };
 
-  final queryString = Uri(queryParameters: queryParams).query;
-
-  final requestUrl =
-      "${Config.baseUrl}${Config.apiPath}${Config.productsURL}?$queryString";
-
   try {
-    final response = await client.get(
-      Uri.parse(requestUrl),
-      headers: getHeaders(),
-    );
+    final data = await _getJson(Config.productsURL, queryParams);
 
-    if (response.statusCode == 200) {
-      final List list = jsonDecode(response.body);
+    if (data is List) {
+      final List list = data;
 
       /// ✅ FILTER: ONLY CATEGORY 41
     final filtered =
@@ -420,27 +421,17 @@ static Future<List<CategoryModel>> fetchCategoriesByIds(
     'hide_empty': 'true',
   };
 
-  final queryString = Uri(queryParameters: queryParams).query;
-
-  final requestUrl =
-      "${Config.baseUrl}${Config.apiPath}products/categories?$queryString";
-
-  debugPrint('🌐 [API] Fetch Categories → $requestUrl');
+  debugPrint('🌐 [API] Fetch Categories → $queryParams');
 
   try {
-    final response = await client.get(
-      Uri.parse(requestUrl),
-      headers: getHeaders(),
-    );
+    final data = await _getJson('products/categories', queryParams);
 
-    if (response.statusCode == 200) {
-      final List list = jsonDecode(response.body);
+    if (data is List) {
+      final List list = data;
 
       return list.map((e) => CategoryModel.fromJson(e)).toList();
     } else {
-      debugPrint(
-        '❌ [API] Category fetch failed: ${response.statusCode}',
-      );
+      debugPrint('❌ [API] Category fetch failed');
     }
   } catch (e) {
     debugPrint('🚨 [API] fetchCategoriesByIds error: $e');
@@ -460,21 +451,13 @@ static Future<List<CategoryModel>> fetchSubCategories(
     'hide_empty': 'true',
   };
 
-  final queryString = Uri(queryParameters: queryParams).query;
-
-  final requestUrl =
-      "${Config.baseUrl}${Config.apiPath}products/categories?$queryString";
-
-  debugPrint('🌐 [API] Fetch Subcategories → $requestUrl');
+  debugPrint('🌐 [API] Fetch Subcategories → $queryParams');
 
   try {
-    final response = await client.get(
-      Uri.parse(requestUrl),
-      headers: getHeaders(),
-    );
+    final data = await _getJson('products/categories', queryParams);
 
-    if (response.statusCode == 200) {
-      final List list = jsonDecode(response.body);
+    if (data is List) {
+      final List list = data;
 
       return list.map((e) => CategoryModel.fromJson(e)).toList();
     }
@@ -493,6 +476,46 @@ static Future<StockCheckResult> checkProductsStock({
       hasOutOfStock: false,
       items: [],
     );
+  }
+
+  // Gladskin backend: fresh stock check (same rules as below)
+  if (RemoteConfigService.catalogFromNode) {
+    try {
+      final data = await GladskinApi.catalogPost('stock-check', {
+        'items': cartItems
+            .map((e) => {
+                  'productId': e['productId'],
+                  'quantity': e['quantity'],
+                })
+            .toList(),
+      });
+      if (data is List) {
+        final List<OutOfStockItem> outItems = [];
+        for (final cartItem in cartItems) {
+          final int productId = cartItem["productId"];
+          final String? docId = cartItem["docId"] as String?;
+          final result = data.firstWhere(
+            (e) => e is Map && e['productId'] == productId,
+            orElse: () => null,
+          );
+          if (result == null || result['ok'] == true) continue;
+          outItems.add(
+            OutOfStockItem(
+              docId: docId,
+              productId: productId,
+              name: (result['name'] ?? cartItem["name"] ?? "").toString(),
+              reason: (result['reason'] ?? "Out of stock").toString(),
+            ),
+          );
+        }
+        return StockCheckResult(
+          hasOutOfStock: outItems.isNotEmpty,
+          items: outItems,
+        );
+      }
+    } catch (e) {
+      GladskinApi.log('stock-check → WooCommerce fallback ($e)');
+    }
   }
 
   final ids = cartItems

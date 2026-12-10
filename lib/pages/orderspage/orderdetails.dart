@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:glowfit/models/singleorder.dart';
 import 'package:glowfit/services/api.dart';
+import 'package:glowfit/services/gladskin_api.dart';
+import 'package:glowfit/services/remoteconfig.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:styled_divider/styled_divider.dart';
@@ -88,21 +90,48 @@ bool _allowCancel = false;
   return diff < 24;
 }
 
+/// Cancels through the Gladskin backend when Remote Config "order_cancel_via" = "node"
+/// (WooCommerce + stock stay in step); otherwise — or if the backend can't be
+/// reached — the order is cancelled in Firestore as before.
+/// Returns false when the backend refused (message already shown).
+Future<bool> _cancelThroughBestRoute() async {
+  if (RemoteConfigService.cancelViaNode) {
+    try {
+      final refused = await GladskinApi.cancelOrder(
+        widget.orderId.toString(),
+      );
+      if (refused == null) return true;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(refused)),
+        );
+      }
+      return false;
+    } catch (e) {
+      debugPrint('Cancel via backend failed, using Firestore: $e');
+    }
+  }
+
+  await FirebaseFirestore.instance
+      .collection("Orders")
+      .doc(widget.orderId.toString())
+      .update({
+    "status": "cancelled",
+    "updatedAt": FieldValue.serverTimestamp(),
+    "statusHistory": FieldValue.arrayUnion([
+      {
+        "status": "cancelled",
+        "at": Timestamp.now(),
+      }
+    ]),
+  });
+  return true;
+}
+
 Future<void> _cancelOrder() async {
   try {
-    await FirebaseFirestore.instance
-        .collection("Orders")
-        .doc(widget.orderId.toString())
-        .update({
-      "status": "cancelled",
-      "updatedAt": FieldValue.serverTimestamp(),
-      "statusHistory": FieldValue.arrayUnion([
-        {
-          "status": "cancelled",
-          "at": Timestamp.now(),
-        }
-      ]),
-    });
+    final cancelled = await _cancelThroughBestRoute();
+    if (!cancelled) return;
 
     if (!mounted) return;
 
@@ -1169,22 +1198,9 @@ Widget _buildCancelSection(Map<String, dynamic> order) {
 
                   if (confirm != true) return;
 
-                  await FirebaseFirestore
-                      .instance
-                      .collection("Orders")
-                      .doc(widget.orderId)
-                      .update({
-                    "status": "cancelled",
-                    "updatedAt":
-                        FieldValue.serverTimestamp(),
-                    "statusHistory":
-                        FieldValue.arrayUnion([
-                      {
-                        "status": "cancelled",
-                        "at": Timestamp.now(),
-                      }
-                    ]),
-                  });
+                  final cancelled =
+                      await _cancelThroughBestRoute();
+                  if (!cancelled) return;
 
                   if (!mounted) return;
 
