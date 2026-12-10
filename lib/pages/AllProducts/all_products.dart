@@ -7,7 +7,6 @@ import 'package:glowfit/components/products_List.dart';
 import 'package:glowfit/models/categorymodel.dart';
 import 'package:glowfit/models/product_model.dart';
 import 'package:glowfit/services/api.dart';
-import 'package:glowfit/services/remoteconfig.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 

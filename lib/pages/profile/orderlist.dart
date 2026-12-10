@@ -128,7 +128,7 @@ body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
     return ListView.separated(
       padding: const EdgeInsets.all(16),
       itemCount: docs.length,
-      separatorBuilder: (_, __) =>
+      separatorBuilder: (_, _) =>
           const SizedBox(height: 16),
       itemBuilder: (context, index) {
         final order = docs[index].data();

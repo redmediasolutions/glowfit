@@ -106,7 +106,7 @@ class OrderCard extends StatelessWidget {
 
                   children: [
                     Text(
-                      "$orderId",
+                      orderId,
 
                       style:
                           const TextStyle(

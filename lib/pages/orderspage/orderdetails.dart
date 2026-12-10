@@ -398,7 +398,7 @@ Widget _buildItems(Map<String, dynamic> order) {
           physics:
               const NeverScrollableScrollPhysics(),
           itemCount: items.length,
-          separatorBuilder: (_, __) =>
+          separatorBuilder: (_, _) =>
               const SizedBox(height: 12),
           itemBuilder: (context, index) {
             final item =
@@ -456,7 +456,7 @@ Widget _buildItems(Map<String, dynamic> order) {
                       height: 70,
                       fit: BoxFit.cover,
                       errorBuilder:
-                          (_, __, ___) =>
+                          (_, _, _) =>
                               Container(
                         width: 70,
                         height: 70,

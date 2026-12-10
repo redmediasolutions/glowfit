@@ -32,7 +32,7 @@ class BillSummaryWidget extends StatefulWidget {
 }
 
 class _BillSummaryWidgetState extends State<BillSummaryWidget> {
-  bool _showGstBreakup = false;
+  final bool _showGstBreakup = false;
 
   @override
   Widget build(BuildContext context) {

@@ -170,7 +170,7 @@ for (final doc in txSnapshot.data!.docs) {
             const SizedBox(height: 15),
 
             Text(
-              "${confirmedAmount.toStringAsFixed(2)}",
+              confirmedAmount.toStringAsFixed(2),
               style: GoogleFonts.lora(
                 color: Colors.white,
                 fontSize: 46,
